@@ -28,25 +28,35 @@ impl RuntimeManager {
             eprintln!("blocking thread count: {max_blocking}");
         }
 
-        let max_total_threads = n_threads + max_blocking;
-        let warned = RelaxedCell::new_bool(false);
-        let tokio_thread_count_start = Arc::new(RelaxedCell::new_i64(0));
-        let tokio_thread_count_stop = tokio_thread_count_start.clone();
+        #[cfg(not(target_family = "wasm"))]
+        let rt = {
+            let max_total_threads = n_threads + max_blocking;
+            let warned = RelaxedCell::new_bool(false);
+            let tokio_thread_count_start = Arc::new(RelaxedCell::new_i64(0));
+            let tokio_thread_count_stop = tokio_thread_count_start.clone();
 
-        let rt = Builder::new_multi_thread()
-            .worker_threads(n_threads)
-            .max_blocking_threads(max_blocking)
-            .on_thread_start(move || {
-                if tokio_thread_count_start.fetch_add(1) + 1 >= (max_total_threads as i64) && !warned.load() {
-                    warned.store(true);
-                    polars_warn!("POLARS_MAX_BLOCKING_THREAD_COUNT reached ({max_blocking}), this may indicate a deadlock");
-                }
-            })
-            .on_thread_stop(move || { tokio_thread_count_stop.fetch_sub(1); })
-            .enable_io()
-            .enable_time()
-            .build()
-            .unwrap();
+            Builder::new_multi_thread()
+                .worker_threads(n_threads)
+                .max_blocking_threads(max_blocking)
+                .on_thread_start(move || {
+                    if tokio_thread_count_start.fetch_add(1) + 1 >= (max_total_threads as i64) && !warned.load() {
+                        warned.store(true);
+                        polars_warn!("POLARS_MAX_BLOCKING_THREAD_COUNT reached ({max_blocking}), this may indicate a deadlock");
+                    }
+                })
+                .on_thread_stop(move || { tokio_thread_count_stop.fetch_sub(1); })
+                .enable_io()
+                .enable_time()
+                .build()
+                .unwrap()
+        };
+
+        // wasm: no threads, no io driver — a current-thread runtime is
+        // all tokio supports there (and all in-memory queries need).
+        // `enable_time` is deliberately absent: the time driver calls
+        // `Instant::now`, which panics on wasm32-unknown-unknown.
+        #[cfg(target_family = "wasm")]
+        let rt = Builder::new_current_thread().build().unwrap();
 
         Self { rt }
     }
@@ -59,7 +69,14 @@ impl RuntimeManager {
         if THREAD_SPAWNED_BY_POLARS_EXECUTOR.get() {
             executor::block_in_place(f)
         } else {
-            tokio::task::block_in_place(f)
+            #[cfg(target_family = "wasm")]
+            {
+                f()
+            }
+            #[cfg(not(target_family = "wasm"))]
+            {
+                tokio::task::block_in_place(f)
+            }
         }
     }
 
@@ -78,7 +95,14 @@ impl RuntimeManager {
         if THREAD_SPAWNED_BY_POLARS_EXECUTOR.get() {
             executor::block_in_place(|| self.rt.block_on(future))
         } else {
-            tokio::task::block_in_place(|| self.rt.block_on(future))
+            #[cfg(target_family = "wasm")]
+            {
+                self.rt.block_on(future)
+            }
+            #[cfg(not(target_family = "wasm"))]
+            {
+                tokio::task::block_in_place(|| self.rt.block_on(future))
+            }
         }
     }
 
