@@ -150,6 +150,13 @@ impl RAYON {
     ///
     /// If this thread isn't a rayon thread this simply calls f directly.
     pub fn block_on<R: Send, F: FnOnce() -> R + Send>(&self, f: F) -> R {
+        // wasm32-unknown-unknown: no THREAD_POOL exists to offload to —
+        // run inline (the RAYON methods above do the same).
+        #[cfg(all(target_family = "wasm", not(target_os = "emscripten")))]
+        {
+            f()
+        }
+        #[cfg(not(all(target_family = "wasm", not(target_os = "emscripten"))))]
         if THREAD_POOL.current_thread_index().is_some() {
             // We wrap F such that the resulting closure no longer has F or R as
             // parameters, and whose only limitation is that it isn't 'static.

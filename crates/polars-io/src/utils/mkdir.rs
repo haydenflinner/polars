@@ -27,11 +27,23 @@ pub async fn tokio_mkdir_recursive(path: &PlRefPath) -> PolarsResult<()> {
         return Ok(());
     };
 
-    tokio::fs::DirBuilder::new()
-        .recursive(true)
-        .create(&parent)
-        .await
-        .map_err(|err| _limit_path_len_io_err(&parent, err))
+    // wasm: no `tokio::fs`; the std call errors out on the missing
+    // filesystem anyway, which is the honest behaviour there.
+    #[cfg(target_family = "wasm")]
+    {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .create(&parent)
+            .map_err(|err| _limit_path_len_io_err(&parent, err))
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        tokio::fs::DirBuilder::new()
+            .recursive(true)
+            .create(&parent)
+            .await
+            .map_err(|err| _limit_path_len_io_err(&parent, err))
+    }
 }
 
 /// The local directory that must exist before `path` can be opened for writing, or `None`

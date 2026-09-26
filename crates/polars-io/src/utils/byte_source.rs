@@ -49,17 +49,24 @@ impl BufferByteSource {
         path: &Path,
         _cloud_options: Option<&CloudOptions>,
     ) -> PolarsResult<Self> {
-        let file = Arc::new(
-            tokio::fs::File::open(path)
-                .await
-                .map_err(|err| _limit_path_len_io_err(path, err))?
-                .into_std()
-                .await,
-        );
+        #[cfg(target_family = "wasm")]
+        {
+            polars_bail!(ComputeError: "mmap byte sources are unavailable on wasm")
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let file = Arc::new(
+                tokio::fs::File::open(path)
+                    .await
+                    .map_err(|err| _limit_path_len_io_err(path, err))?
+                    .into_std()
+                    .await,
+            );
 
-        Ok(Self(Buffer::from_owner(MMapSemaphore::new_from_file(
-            &file,
-        )?)))
+            Ok(Self(Buffer::from_owner(MMapSemaphore::new_from_file(
+                &file,
+            )?)))
+        }
     }
 }
 
@@ -147,6 +154,18 @@ fn _fadvise(file: &std::fs::File, advice: FileAdvice) {
 fn pread_exact(file: &std::fs::File, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
     use std::os::unix::fs::FileExt;
     file.read_exact_at(buf, offset)
+}
+
+#[cfg(all(target_family = "wasm", not(feature = "nightly")))]
+fn pread_exact(
+    _file: &std::fs::File,
+    _buf: &mut [u8],
+    _offset: u64,
+) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "pread is unsupported on wasm",
+    ))
 }
 
 #[cfg(all(windows, not(feature = "nightly")))]

@@ -18,11 +18,17 @@ parking_lot = { workspace = true }
 pin-project-lite = { workspace = true }
 rand = { workspace = true }
 slotmap = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "net", "time"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 
 polars-config = { workspace = true }
 polars-error = { workspace = true }
 polars-utils = { workspace = true }
+
+# wasm: tokio supports only sync/macros/io-util/rt/time there — no
+# multi-thread runtime, no io driver. `block_in_place`/`spawn_blocking`
+# calls are cfg'd to direct/block_on fallbacks in src/lib.rs.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "fs"] }
 
 [features]
 default = []
