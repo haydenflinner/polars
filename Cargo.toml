@@ -58,7 +58,12 @@ foldhash = "0.2.0"
 futures = "0.3.25"
 getrandom = "0.4"
 half = { version = "2.7.1", features = ["num-traits"] }
-hashbrown = { version = "0.17.1", features = ["rayon", "serde"] }
+# pola-rs/hashbrown d76a6f8 carries the prefetch_* HashTable methods
+# (https://github.com/rust-lang/hashbrown/pull/727) that polars-expr calls.
+# Upstream applies it through [patch.crates-io] below, which only acts on the
+# workspace root -- when polars is consumed as a git dep the patch is ignored,
+# so this clone carries it as the workspace dep itself.
+hashbrown = { git = "https://github.com/pola-rs/hashbrown", rev = "d76a6f81abd8f388676aff15068236a8d21c7e1a", features = ["rayon", "serde"] }
 hex = "0.4.3"
 hwlocality-sys = { version = "0.7.1", features = ["vendored", "hwloc-2_12_1"] }
 indexmap = { version = "2.12", features = ["std", "serde"] }
