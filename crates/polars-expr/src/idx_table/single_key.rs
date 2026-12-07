@@ -9,7 +9,7 @@ use polars_utils::relaxed_cell::RelaxedCell;
 use polars_utils::total_ord::{BuildHasherTotalExt, TotalEq, TotalHash};
 
 use super::*;
-use crate::hash_keys::{BLOCK_SIZE, HashKeys, MIN_PREFETCH_BUCKETS};
+use crate::hash_keys::{BLOCK_SIZE, HashKeys};
 
 /// Set in `Slot::first` once a probe key matched the slot.
 const MARKED: IdxSize = 1 << (IdxSize::BITS - 1);
@@ -51,10 +51,6 @@ where
     K: TotalHash + TotalEq + Copy + Send + Sync + 'static,
 {
     #[inline(always)]
-    fn should_prefetch(&self) -> bool {
-        self.table.num_buckets() >= MIN_PREFETCH_BUCKETS
-    }
-
     /// Calls `f` on each build row of a slot, in insertion order.
     #[inline(always)]
     fn for_each_row(&self, first: IdxSize, last: IdxSize, mut f: impl FnMut(IdxSize)) {
@@ -93,8 +89,8 @@ where
         }
     }
 
-    /// Probes the keys in blocks, first hashing (and prefetching) the whole
-    /// block so the CPU can work on the lookups of several keys at once.
+    /// Probes the keys in blocks, first hashing the whole block so the
+    /// CPU can work on the lookups of several keys at once.
     ///
     /// # Safety
     /// The subset indices must be in-bounds for `arr`, and `validity` must be
@@ -114,7 +110,6 @@ where
         probe_match: &mut Vec<IdxSize>,
         limit: IdxSize,
     ) -> IdxSize {
-        let prefetch = self.should_prefetch();
         let mut hashes = [0; BLOCK_SIZE];
         let mut keys_processed = 0;
         for block in subset.chunks(BLOCK_SIZE) {
@@ -122,9 +117,6 @@ where
                 *hash = self
                     .random_state
                     .tot_hash_one(arr.value_unchecked(*key_idx as usize));
-                if prefetch {
-                    self.table.prefetch_get(*hash);
-                }
             }
 
             for (hash, key_idx) in hashes.iter().zip(block) {
@@ -237,14 +229,10 @@ where
         let mut hashes = [0; BLOCK_SIZE];
         let mut idx = self.idx_offset;
         for block in subset.chunks(BLOCK_SIZE) {
-            // Reserve up front so the table doesn't move after prefetching.
+            // Reserve up front so the table does not move during insertion.
             self.table.reserve(block.len(), hasher);
-            let prefetch = self.table.num_buckets() >= MIN_PREFETCH_BUCKETS;
             for (hash, subset_idx) in hashes.iter_mut().zip(block) {
                 *hash = random_state.tot_hash_one(arr.value_unchecked(*subset_idx as usize));
-                if prefetch {
-                    self.table.prefetch_insert(*hash);
-                }
             }
 
             for (hash, subset_idx) in hashes.iter().zip(block) {

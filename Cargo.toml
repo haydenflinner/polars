@@ -58,12 +58,9 @@ foldhash = "0.2.0"
 futures = "0.3.25"
 getrandom = "0.4"
 half = { version = "2.7.1", features = ["num-traits"] }
-# pola-rs/hashbrown d76a6f8 carries the prefetch_* HashTable methods
-# (https://github.com/rust-lang/hashbrown/pull/727) that polars-expr calls.
-# Upstream applies it through [patch.crates-io] below, which only acts on the
-# workspace root -- when polars is consumed as a git dep the patch is ignored,
-# so this clone carries it as the workspace dep itself.
-hashbrown = { git = "https://github.com/pola-rs/hashbrown", rev = "d76a6f81abd8f388676aff15068236a8d21c7e1a", features = ["rayon", "serde"] }
+# crates.io 0.17.1 is sufficient: the experimental prefetch calls that once
+# required pola-rs/hashbrown#727 were removed from polars-expr in this fork.
+hashbrown = { version = "0.17.1", features = ["rayon", "serde"] }
 hex = "0.4.3"
 hwlocality-sys = { version = "0.7.1", features = ["vendored", "hwloc-2_12_1"] }
 indexmap = { version = "2.12", features = ["std", "serde"] }
@@ -166,9 +163,6 @@ color-backtrace = { git = "https://github.com/orlp/color-backtrace", rev = "20f5
 
 # https://github.com/tikv/jemallocator/pull/168
 tikv-jemalloc-sys = { git = "https://github.com/pola-rs/jemallocator", rev = "0d683dfb157097e2075d5e0eaf25f71f514a7552" }
-
-# https://github.com/rust-lang/hashbrown/pull/727
-hashbrown = { git = "https://github.com/pola-rs/hashbrown", rev = "d76a6f81abd8f388676aff15068236a8d21c7e1a" }
 
 [profile.dev]
 debug = "line-tables-only"

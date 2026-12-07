@@ -29,8 +29,7 @@ impl KeyRowHashGrouper {
     }
 
     /// Calls `f` for each key with its partition and group, or `None` if the key
-    /// is null or not found. Works in blocks, first prefetching the lookups of a
-    /// whole block.
+    /// is null or not found. Works in blocks.
     ///
     /// # Safety
     /// All groupers must be a KeyRowHashGrouper for the key schema of `keys`.
@@ -53,10 +52,6 @@ impl KeyRowHashGrouper {
                 for (p, idx) in partitions.iter_mut().zip(block.clone()) {
                     let hash = *hashes.get_unchecked(idx);
                     *p = partitioner.hash_to_partition(hash);
-                    let idx_map = &grouper(*p).idx_map;
-                    if idx_map.should_prefetch() {
-                        idx_map.prefetch(hash);
-                    }
                 }
 
                 for (p, idx) in partitions.iter().zip(block) {

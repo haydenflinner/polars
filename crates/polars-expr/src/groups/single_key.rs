@@ -8,7 +8,7 @@ use polars_utils::total_ord::{BuildHasherTotalExt, TotalEq, TotalHash};
 use polars_utils::vec::PushUnchecked;
 
 use super::*;
-use crate::hash_keys::{BLOCK_SIZE, HashKeys, MIN_PREFETCH_BUCKETS};
+use crate::hash_keys::{BLOCK_SIZE, HashKeys};
 
 pub struct SingleKeyHashGrouper<T: PolarsDataType> {
     /// Each key with its group.
@@ -34,11 +34,6 @@ where
     }
 
     #[inline(always)]
-    fn should_prefetch(&self) -> bool {
-        self.table.num_buckets() >= MIN_PREFETCH_BUCKETS
-    }
-
-    #[inline(always)]
     fn group_idx(&self, hash: u64, key: &K) -> Option<IdxSize> {
         self.table
             .find(hash, |(k, _)| k.tot_eq(key))
@@ -50,8 +45,8 @@ where
         (self.null_idx < IdxSize::MAX).then_some(self.null_idx)
     }
 
-    /// Inserts the keys in blocks, first hashing (and prefetching) the whole
-    /// block so the CPU can work on the lookups of several keys at once.
+    /// Inserts the keys in blocks, first hashing the whole block so the
+    /// CPU can work on the lookups of several keys at once.
     ///
     /// # Safety
     /// The subset indices must be in-bounds for `arr`.
@@ -75,14 +70,10 @@ where
         let hasher = |(k, _): &(K, IdxSize)| random_state.tot_hash_one(*k);
         let mut hashes = [0; BLOCK_SIZE];
         for block in subset.chunks(BLOCK_SIZE) {
-            // Reserve up front so the table doesn't move after prefetching.
+            // Reserve up front so the table does not move during insertion.
             self.table.reserve(block.len(), hasher);
-            let prefetch = self.should_prefetch();
             for (hash, idx) in hashes.iter_mut().zip(block) {
                 *hash = random_state.tot_hash_one(arr.value_unchecked(*idx as usize));
-                if prefetch {
-                    self.table.prefetch_insert(*hash);
-                }
             }
 
             for (hash, idx) in hashes.iter().zip(block) {
@@ -148,9 +139,6 @@ where
                 *p = partitioner.hash_to_partition(hash_keys.random_state.tot_hash_one(key));
                 let p_grouper = grouper(*p);
                 *hash = p_grouper.random_state.tot_hash_one(key);
-                if p_grouper.should_prefetch() {
-                    p_grouper.table.prefetch_get(*hash);
-                }
             }
 
             for ((hash, p), idx) in hashes.iter().zip(&partitions).zip(block) {
